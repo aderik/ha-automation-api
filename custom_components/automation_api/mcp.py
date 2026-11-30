@@ -26,7 +26,7 @@ from . import operations as operations_mod
 from . import stats as stats_mod
 from .const import LOG_FILE
 
-SERVER_INFO = {"name": "ha-automation-api", "version": "2.6.0"}
+SERVER_INFO = {"name": "ha-automation-api", "version": "2.7.0"}
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
 DEFAULT_PROTOCOL_VERSION = "2025-06-18"
 
@@ -993,6 +993,65 @@ async def delete_calendar_event(
         entity_id=entity_id,
         uid=uid,
     )
+
+
+# ---------------------------------------------------------------------------
+# Backups
+# ---------------------------------------------------------------------------
+
+
+@tool
+async def list_backups(c) -> Any:
+    """List the backups of Home Assistant, newest first: id, name, date,
+    size in bytes, where each is stored (`agent_ids`), whether it is
+    encrypted (`protected`) and what it holds.
+
+    Also: `state` ('idle', or 'create_backup' while one is being made),
+    `last_action_event` (how the last backup went), the `agents` backups
+    can be stored at, and when the next automatic backup is due.
+
+    Restoring and deleting a backup is done on the Backups page of Home
+    Assistant, not from here."""
+    return await c(views.BackupsView, "get")
+
+
+@tool
+async def create_backup(
+    c,
+    name: str | None = None,
+    automatic: bool = False,
+    include_database: bool = True,
+    agent_ids: list[str] | None = None,
+    wait_seconds: float = 0,
+) -> Any:
+    """Make a backup of Home Assistant, for instance before a risky change.
+
+    The backup is made in the background: the answer is 'started' with a
+    `backup_job_id`. With `wait_seconds` the call waits for it and answers
+    'completed' with the backup, or 'failed' with the reason; still
+    'started' means it is not done yet, see `state` in `list_backups`.
+
+    Args:
+        name: Name of the backup; Home Assistant makes one up without it.
+        automatic: Make the backup of the backup settings (*Settings →
+            System → Backups*): its locations, contents and encryption.
+            Takes no other arguments but `wait_seconds`.
+        include_database: False leaves the history database out, which
+            makes the backup much smaller and faster.
+        agent_ids: Where to store it (from `agents` in `list_backups`);
+            by default the local storage. Such a backup is not encrypted.
+        wait_seconds: How long to wait for the backup, at most 300.
+    """
+    body = {"wait_seconds": wait_seconds}
+    if automatic:
+        body["automatic"] = True
+    else:
+        body["include_database"] = include_database
+        if name:
+            body["name"] = name
+        if agent_ids:
+            body["agent_ids"] = agent_ids
+    return await c(views.BackupsView, "post", body=body)
 
 
 # ---------------------------------------------------------------------------

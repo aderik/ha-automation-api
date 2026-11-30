@@ -28,6 +28,7 @@ from . import hacs as hacs_mod
 from . import labels as labels_mod
 from . import todo as todo_mod
 from . import calendars as calendars_mod
+from . import backups as backups_mod
 
 
 CREATE_SCHEMA = vol.Schema(
@@ -1896,6 +1897,31 @@ class CalendarEventItemView(_ListEntityView):
         )
 
 
+class BackupsView(_AuthedView):
+    url = "/api/automation_api/backups"
+    name = "api:automation_api:backups"
+
+    async def get(self, request):
+        _require_admin(request)
+        try:
+            found = await backups_mod.list_backups(request.app["hass"], _bearer(request))
+        except ValueError as e:
+            return self.json({"error": str(e)}, status_code=400)
+        return self.json(found)
+
+    async def post(self, request):
+        hass: HomeAssistant = request.app["hass"]
+        _require_admin(request)
+        data, err = await self._json_body(request)
+        if err:
+            return err
+        await log(hass, "HTTP create backup")
+        try:
+            return self.json(await backups_mod.create_backup(hass, _bearer(request), data))
+        except ValueError as e:
+            return self.json({"error": str(e)}, status_code=400)
+
+
 def async_register_http(hass: HomeAssistant):
     hass.http.register_view(AutomationApiView)
     hass.http.register_view(AutomationApiTriggerView)
@@ -1952,3 +1978,4 @@ def async_register_http(hass: HomeAssistant):
     hass.http.register_view(TodoItemView)
     hass.http.register_view(CalendarEventsView)
     hass.http.register_view(CalendarEventItemView)
+    hass.http.register_view(BackupsView)

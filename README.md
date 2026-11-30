@@ -12,7 +12,7 @@ other MCP client) and scripts (n8n, Make, CI pipelines) configure Home
 Assistant. It exposes a REST API for what the built-in API leaves out:
 automations, scripts, scenes, helpers, template entities, Lovelace
 dashboards, registries, labels, zones, to-do lists, calendars, integrations,
-the Marketplace (HACS), and history, statistics, traces and logs.
+the Marketplace (HACS), backups, and history, statistics, traces and logs.
 
 It writes no configuration files of its own. Everything is handed to the
 part of Home Assistant that owns it, the way the UI does: the config API of
@@ -37,6 +37,7 @@ process to run.
 - Entity, device and config-entry registries, including reload, enable,
   disable and remove
 - Labels and zones, the items of to-do lists and the events of calendars
+- Backups: list them and make one, for instance before a risky change
 - Adding integrations through their config flows, including discovered ones
 - Searching the Marketplace or HACS, with a link to the page where you
   install or remove a repository
@@ -81,8 +82,8 @@ The token must belong to an administrator; other tokens receive `401`.
 The header does more than open the door. What belongs to another
 integration is asked of that integration, as the caller: automations,
 scripts, scenes, helpers, zones, to-do lists, calendars, creating and
-changing dashboards, the store, Matter, the energy settings, notifications,
-history, statistics, traces and logs. For those this integration connects to Home Assistant's
+changing dashboards, the store, Matter, the energy settings, backups,
+notifications, history, statistics, traces and logs. For those this integration connects to Home Assistant's
 own API with the token of the request and passes the request on, so Home
 Assistant carries it out as that user, with its own validation and
 permission checks. A request without `Authorization: Bearer` is refused
@@ -415,6 +416,39 @@ the `todo.*` services; events are read with Home Assistant's
 `/api/calendars` endpoint and changed with the `calendar/event/*` WebSocket
 commands.
 
+### Backups
+
+| Method | Path | Description |
+|---|---|---|
+| `GET` | `/api/automation_api/backups` | The backups, newest first, the locations backups can be stored at (`agents`) and the `state` of the backup manager |
+| `POST` | `/api/automation_api/backups` | Make a backup (`{name?, include_database?, agent_ids?, automatic?, wait_seconds?}`) |
+
+```bash
+curl -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  http://ha:8123/api/automation_api/backups \
+  -d '{"name":"Before the big change","include_database":false,"wait_seconds":120}'
+# {"status":"completed","backup_job_id":"eb4127a9","backup":{"backup_id":"eb4127a9",
+#  "name":"Before the big change","size":27576320,"agent_ids":["backup.local"], ...}}
+```
+
+A backup is made in the background. Without `wait_seconds` the answer is
+`started`; with it (at most 300) the request waits and answers `completed`
+with the backup, or `failed` with the reason. Still `started` after the wait
+means it is not done yet: `state` in the list is `create_backup` until it
+is. Home Assistant makes one backup at a time.
+
+- `{"automatic": true}` makes the backup of *Settings → System → Backups*:
+  its locations, contents and encryption. It takes no other fields but
+  `wait_seconds`.
+- Otherwise the backup holds Home Assistant's configuration, with the
+  history database unless `include_database` is `false` (much smaller and
+  faster), and goes to `agent_ids`, by default the local storage. Such a
+  backup is not encrypted; passwords are not passed through this API.
+
+Both go through the `backup/*` WebSocket commands of the backup
+integration. Restoring and deleting a backup and changing the backup
+settings are not offered: do those on the Backups page.
+
 ### Adding integrations (config flows)
 
 Adds an integration the way *Add integration* in the UI does, step by step.
@@ -665,7 +699,7 @@ There is no endpoint that deletes statistics.
 ## MCP server
 
 The integration serves an MCP server over Streamable HTTP at
-`/api/automation_api/mcp`. It offers 100 tools: one for every REST endpoint,
+`/api/automation_api/mcp`. It offers 102 tools: one for every REST endpoint,
 plus four for controlling devices. It uses the same administrator bearer
 token. A tool runs its REST endpoint in-process, so both behave the same.
 
@@ -730,9 +764,10 @@ and the community maintains [ha-mcp](https://github.com/homeassistant-ai/ha-mcp)
 | Repair statistics (adjust a sum, import hours) | Yes | No | Yes |
 | Repairs and notifications | Read both; fix a statistic's unit | No | Read repairs |
 | Labels, zones, calendars and to-do lists | Yes | No | Yes |
-| Backups and add-ons | No | No | Yes |
+| Backups | List and create | No | List, create, restore and settings; delete is opt-in; own backups per edit |
+| Add-ons | No | No | Yes |
 | Safeguards | Admin only, Home Assistant validates every change, repairs to statistics are a dry run first, action log | Exposed entities only | Read-only mode, per-tool switches, approval policies, edit backups |
-| Tools | 100 | Depends on Assist | 87 |
+| Tools | 102 | Depends on Assist | 87 |
 
 Use the built-in server to control exposed devices, ha-mcp for the broadest
 toolset, and Automation API when you also want a plain REST API (n8n, Make,

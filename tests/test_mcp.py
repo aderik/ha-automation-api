@@ -98,7 +98,7 @@ def main():
 
     # tools/list: all tools, schemas derived from the signatures
     tools = {t["name"]: t for t in rpc("tools/list")["result"]["tools"]}
-    assert len(tools) == 100, len(tools)
+    assert len(tools) == 102, len(tools)
     schema = tools["create_dashboard"]["inputSchema"]
     assert schema["required"] == ["url_path", "title"]
     assert schema["properties"]["show_in_sidebar"] == {"type": "boolean"}
@@ -1849,6 +1849,124 @@ def main():
     assert "HTTP 404" in call("create_calendar_event", entity_id="calendar.nope", event=party)[1]
     is_error, text = call("create_calendar_event", entity_id="calendar.holidays", event=party)
     assert is_error and "HTTP 400" in text and "does not support event creation" in text, text
+
+    # backups: listed and made by the backup integration, as the caller
+    from custom_components.automation_api import backups
+
+    def stored_backup(backup_id, date, **fields):
+        return {
+            "backup_id": backup_id, "name": backup_id.title(), "date": date,
+            "agents": {"backup.local": {"size": 10, "protected": False}},
+            "homeassistant_included": True, "homeassistant_version": "2026.11.3",
+            "database_included": True, "addons": [], "folders": [],
+            "with_automatic_settings": None, "failed_agent_ids": [], **fields,
+        }
+
+    backup_store = {
+        "state": "idle",
+        "last_action_event": None,
+        "backups": [
+            stored_backup("old", "2026-11-01T04:00:00+01:00"),
+            stored_backup(
+                "new", "2026-11-20T04:00:00+01:00", with_automatic_settings=True,
+                agents={"backup.local": {"size": 10, "protected": True}, "cloud.cloud": {"size": 30, "protected": True}},
+            ),
+        ],
+    }
+    backup_sent, backup_naps, outcome = [], [], {"state": "completed", "after": 2}
+
+    @asynccontextmanager
+    async def fake_backups(hass, token, error):
+        async def command(type_, **fields):
+            backup_sent.append((token, type_, fields))
+            if type_ == "backup/agents/info":
+                return {"agents": [{"agent_id": "backup.local", "name": "local"}, {"agent_id": "cloud.cloud", "name": "cloud"}]}
+            if type_ == "backup/info":
+                return {**backup_store, "backups": list(backup_store["backups"])}
+            if backup_store["state"] != "idle":
+                raise error("Backup manager busy: create_backup (home_assistant_error)")
+            backup_store["state"] = "create_backup"
+            return {"backup_job_id": "job1"}
+
+        yield command
+
+    async def backup_nap(seconds):
+        backup_naps.append(seconds)
+        if len(backup_naps) == outcome["after"]:  # the backup manager finishes
+            backup_store["state"] = "idle"
+            backup_store["last_action_event"] = {"state": outcome["state"], "reason": outcome.get("reason")}
+            if outcome["state"] == "completed":
+                backup_store["backups"].append(stored_backup("fresh", "2026-11-30T12:00:00+01:00"))
+
+    backups._connect = fake_backups
+    backups.asyncio = SimpleNamespace(sleep=backup_nap)
+
+    found = json.loads(call("list_backups")[1])
+    assert [b["backup_id"] for b in found["backups"]] == ["new", "old"], found
+    assert found["backups"][0] == {
+        "backup_id": "new", "name": "New", "date": "2026-11-20T04:00:00+01:00", "size": 30,
+        "agent_ids": ["backup.local", "cloud.cloud"], "protected": True,
+        "homeassistant_included": True, "homeassistant_version": "2026.11.3",
+        "database_included": True, "addons": [], "folders": [], "automatic": True,
+        "failed_agent_ids": [],
+    }, found["backups"][0]
+    assert found["state"] == "idle" and [a["agent_id"] for a in found["agents"]] == ["backup.local", "cloud.cloud"]
+    assert backup_sent[0] == ("t0ken", "backup/info", {})
+
+    # without waiting the answer is the job; by default the backup stays local
+    is_error, text = call("create_backup", name="Before change", include_database=False)
+    assert not is_error and json.loads(text) == {"status": "started", "backup_job_id": "job1"}, text
+    assert backup_sent[-1] == (
+        "t0ken", "backup/generate",
+        {"agent_ids": ["backup.local"], "include_database": False, "name": "Before change"},
+    ), backup_sent[-1]
+    assert not backup_naps
+    # one at a time: what the backup manager refuses is a 400
+    is_error, text = call("create_backup")
+    assert is_error and "HTTP 400" in text and "Backup manager busy" in text, text
+
+    # waiting: the new backup once the manager is idle again
+    backup_store["state"] = "idle"
+    is_error, text = call("create_backup", automatic=True, name="ignored", wait_seconds=30)
+    done = json.loads(text)
+    assert not is_error and done["status"] == "completed" and done["backup"]["backup_id"] == "fresh", text
+    assert backup_sent[-3][1:] == ("backup/generate_with_automatic_settings", {}), backup_sent[-3]
+    assert backup_naps == [2, 2], backup_naps
+    # a backup that fails says why
+    backup_naps.clear()
+    outcome.update(state="failed", reason="upload_failed", after=1)
+    failed = json.loads(call("create_backup", agent_ids=["cloud.cloud"], wait_seconds=30)[1])
+    assert failed == {"status": "failed", "backup_job_id": "job1", "reason": "upload_failed"}, failed
+    assert backup_sent[-2][2] == {"agent_ids": ["cloud.cloud"], "include_database": True}, backup_sent[-2]
+    # not done within the wait: still started; the wait is capped
+    backup_naps.clear()
+    outcome["after"] = 10**6
+    slow = json.loads(call("create_backup", wait_seconds=5)[1])
+    assert slow == {"status": "started", "backup_job_id": "job1"} and backup_naps == [2, 2, 2], backup_naps
+    backup_store["state"] = "idle"
+    backup_naps.clear()
+    call("create_backup", wait_seconds=10**6)
+    assert sum(backup_naps) == backups.MAX_WAIT, sum(backup_naps)
+    backup_store["state"] = "idle"
+
+    started = len([s for s in backup_sent if "generate" in s[1]])
+    post = lambda body: asyncio.run(  # noqa: E731 - the REST body, past the tool's own arguments
+        backups.create_backup(HASS, "t0ken", body)
+    )
+    for bad, why in (
+        ({"agent_ids": ["nope.nope"]}, "must be one or more of ['backup.local', 'cloud.cloud']"),
+        ({"automatic": True, "name": "x"}, "takes all its settings"),
+        ({"password": "secret"}, "a backup takes"),
+        ({"include_database": "no"}, "true or false"),
+        ({"wait_seconds": "long"}, "must be a number"),
+    ):
+        try:
+            post(bad)
+        except ValueError as e:
+            assert why in str(e), e
+        else:
+            raise AssertionError(f"{bad} was accepted")
+    assert len([s for s in backup_sent if "generate" in s[1]]) == started
 
     print("ok")
 

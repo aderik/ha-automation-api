@@ -733,45 +733,42 @@ open an SSE stream.
 This replaces the standalone
 [ha-automation-mcp](https://github.com/aderik/ha-automation-mcp) server.
 
-### Compared to other MCP servers
+### Compared to the built-in MCP Server
 
 Home Assistant ships its own
-[MCP Server integration](https://www.home-assistant.io/integrations/mcp_server/),
-and the community maintains [ha-mcp](https://github.com/homeassistant-ai/ha-mcp).
+[MCP Server integration](https://www.home-assistant.io/integrations/mcp_server/).
 
-| | Automation API | Built-in MCP Server | ha-mcp |
-|---|---|---|---|
-| Purpose | Configure HA from agents and scripts | Voice-style control through Assist | Configure, build and debug HA |
-| Runs | Inside HA (custom integration) | Inside HA (core integration) | Inside HA (custom component), or as add-on, Docker or `uvx` |
-| Authentication | Admin access token | OAuth or token | Admin token or its own account; secret URL or HA sign-in for clients |
-| Entity scope | Everything | Only entities exposed to Assist | Everything |
-| Control devices | Yes | Assist intents | Yes |
-| REST API besides MCP | Yes | No | No |
-| How changes are made | Through Home Assistant's own APIs, as the caller; no files written | Assist intents | Through Home Assistant's APIs; file and YAML tools are opt-in |
-| Automations | Yes | No | Yes |
-| Scripts and scenes | Yes | No | Yes |
-| Blueprints | No | No | Yes |
-| `input_*`, counter, timer and schedule helpers | Yes, as UI helpers | No | Yes, as UI helpers |
-| Template entities, `history_stats` | Yes, as UI helpers | No | Template helpers |
-| Other helpers (groups, `statistics`, ...) | Through the config flow tools | No | Yes |
-| Dashboards | Yes | No | Yes |
-| Entity and device registry | Yes | No | Yes |
-| Add integrations (config flows) | Yes | No | Yes |
-| Add devices | Matter, with a pairing code | No | Matter, Z-Wave, Zigbee and Thread |
-| HACS / Marketplace | Search, with a link to install or remove in the store | No | Search, install and remove |
-| Energy dashboard settings | Read, validate and change, costs included; dry run and stale-read check | No | Yes, with a dry run |
-| History, statistics, traces and logs | Yes | No | Yes |
-| Repair statistics (adjust a sum, import hours) | Yes | No | Yes |
-| Repairs and notifications | Read both; fix a statistic's unit | No | Read repairs |
-| Labels, zones, calendars and to-do lists | Yes | No | Yes |
-| Backups | List and create | No | List, create, restore and settings; delete is opt-in; own backups per edit |
-| Add-ons | No | No | Yes |
-| Safeguards | Admin only, Home Assistant validates every change, repairs to statistics are a dry run first, action log | Exposed entities only | Read-only mode, per-tool switches, approval policies, edit backups |
-| Tools | 102 | Depends on Assist | 87 |
+| | Automation API | Built-in MCP Server |
+|---|---|---|
+| Purpose | Configure HA from agents and scripts | Voice-style control through Assist |
+| Runs | Inside HA (custom integration) | Inside HA (core integration) |
+| Authentication | Admin access token | OAuth or token |
+| Entity scope | Everything | Only entities exposed to Assist |
+| Control devices | Yes | Assist intents |
+| REST API besides MCP | Yes | No |
+| How changes are made | Through Home Assistant's own APIs, as the caller; no files written | Assist intents |
+| Automations | Yes | No |
+| Scripts and scenes | Yes | No |
+| `input_*`, counter, timer and schedule helpers | Yes, as UI helpers | No |
+| Template entities, `history_stats` | Yes, as UI helpers | No |
+| Other helpers (groups, `statistics`, ...) | Through the config flow tools | No |
+| Dashboards | Yes | No |
+| Entity and device registry | Yes | No |
+| Add integrations (config flows) | Yes | No |
+| Add devices | Matter, with a pairing code | No |
+| HACS / Marketplace | Search, with a link to install or remove in the store | No |
+| Energy dashboard settings | Read, validate and change, costs included; dry run and stale-read check | No |
+| History, statistics, traces and logs | Yes | No |
+| Repair statistics (adjust a sum, import hours) | Yes | No |
+| Repairs and notifications | Read both; fix a statistic's unit | No |
+| Labels, zones, calendars and to-do lists | Yes | No |
+| Backups | List and create | No |
+| Safeguards | Admin only, Home Assistant validates every change, repairs to statistics are a dry run first, action log | Exposed entities only |
+| Tools | 102 | Depends on Assist |
 
-Use the built-in server to control exposed devices, ha-mcp for the broadest
-toolset, and Automation API when you also want a plain REST API (n8n, Make,
-CI) next to MCP.
+Use the built-in server to control exposed devices by voice or chat, and
+Automation API to configure Home Assistant, from an agent or over plain REST
+(n8n, Make, CI).
 
 ## Upgrading
 

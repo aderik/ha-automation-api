@@ -26,7 +26,7 @@ from . import operations as operations_mod
 from . import stats as stats_mod
 from .const import LOG_FILE
 
-SERVER_INFO = {"name": "ha-automation-api", "version": "2.8.0"}
+SERVER_INFO = {"name": "ha-automation-api", "version": "2.8.1"}
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
 DEFAULT_PROTOCOL_VERSION = "2025-06-18"
 
@@ -213,10 +213,11 @@ async def list_entities(
     area: str | None = None,
     search: str | None = None,
 ) -> Any:
-    """Find the entity_id of a light, switch, sensor or other device.
+    """Find lights, switches, sensors and other devices, with their state now.
 
     Start here when you do not know an entity_id; do not ask the user for it.
-    The result has no states: pass the entity_id to `get_state` for that.
+    One call answers "are the lights in this room on?". For attributes, such
+    as brightness, pass the entity_id to `get_state`.
 
     Args:
         domain: Filter by domain, e.g. 'light', 'switch', 'sensor'.
@@ -1846,13 +1847,23 @@ async def get_system_log(
 async def get_state(c, entity_id: str) -> Any:
     """Get the current state of an entity: is it on, how warm is it now.
 
-    Use this for every question about now. Entity_id unknown? Find it with
-    `list_entities` first.
+    Includes its attributes, such as brightness. Entity_id unknown? Find it
+    with `list_entities` first.
+
+    Args:
+        entity_id: One entity id, or several separated by commas; several
+            return {"items": [...], "not_found": [...]}.
     """
-    state = c.hass.states.get(entity_id)
-    if state is None:
+    ids = [i.strip() for i in entity_id.split(",") if i.strip()]
+    found = {i: state for i in ids if (state := c.hass.states.get(i))}
+    if not found:
         raise LookupError(f"entity not found: {entity_id}")
-    return state.as_dict()
+    if len(ids) == 1:
+        return found[ids[0]].as_dict()
+    return {
+        "items": [state.as_dict() for state in found.values()],
+        "not_found": [i for i in ids if i not in found],
+    }
 
 
 @tool
@@ -1958,8 +1969,9 @@ TOOLS = {name: TOOLS[name] for name in CORE_TOOLS} | TOOLS
 
 INSTRUCTIONS = """\
 Everyday questions need only these tools:
-- Find an entity_id: list_entities (area names: list_areas). Do not ask the user for it.
-- State now: get_state. Past: get_history. Usage per day, month or year: get_statistics.
+- Find entities and their state now: list_entities (area names: list_areas). Do not ask
+  the user for an entity_id.
+- State with all attributes: get_state. Past: get_history. Usage per day, month or year: get_statistics.
 - Control a device, only when asked: call_service.
 All other tools are for managing Home Assistant itself: automations, dashboards,
 helpers, integrations. Use them only when the user asks for that."""

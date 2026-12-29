@@ -1986,8 +1986,8 @@ def main():
         entry("sensor.d4"),
     ]
     states = {
-        "light.a1": SimpleNamespace(name="Hue Ceiling"),
-        "light.b2": SimpleNamespace(name="Desk lamp"),
+        "light.a1": SimpleNamespace(name="Hue Ceiling", state="on"),
+        "light.b2": SimpleNamespace(name="Desk lamp", state="off"),
     }
     views = mcp.views
     kept = views.area_registry, views.entity_registry, views.device_registry
@@ -2022,6 +2022,10 @@ def main():
         "sensor.c3": "Power",
         "sensor.d4": None,
     }, names()
+    # with the state, so one call answers "are the lights on?"
+    assert {e["entity_id"]: e["state"] for e in entities()[1]["items"]} == {
+        "light.a1": "on", "light.b2": "off", "sensor.c3": None, "sensor.d4": None,
+    }
     assert list(names(search="hue ceil")) == ["light.a1"]
     assert list(names(search="POWER")) == ["sensor.c3"]
     assert list(names(search="b2")) == ["light.b2"]
@@ -2029,6 +2033,28 @@ def main():
     status, body = entities(area="Kitchen")
     assert status == 400 and "Dining room, Office" in body["error"], body
     views.area_registry, views.entity_registry, views.device_registry = kept
+
+    # get_state: one entity as before, several separated by commas
+    known = {
+        i: SimpleNamespace(as_dict=lambda i=i: {"entity_id": i, "state": "on"})
+        for i in ("light.a1", "light.b2")
+    }
+    ctx = SimpleNamespace(hass=SimpleNamespace(states=known))
+
+    def state_of(entity_id):
+        return asyncio.run(mcp.get_state(ctx, entity_id))
+
+    assert state_of("light.a1") == {"entity_id": "light.a1", "state": "on"}
+    several = state_of("light.a1, light.b2,light.gone")
+    assert [e["entity_id"] for e in several["items"]] == ["light.a1", "light.b2"]
+    assert several["not_found"] == ["light.gone"], several
+    for missing in ("light.gone", "light.gone,light.lost", "", ","):
+        try:
+            state_of(missing)
+        except LookupError as e:
+            assert "entity not found" in str(e), e
+        else:
+            raise AssertionError(f"{missing!r} was found")
 
     print("ok")
 

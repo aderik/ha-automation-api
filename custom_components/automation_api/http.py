@@ -243,6 +243,7 @@ class AutomationApiEntitiesView(HomeAssistantView):
             items.append({
                 "entity_id": e.entity_id,
                 "name": name,
+                "state": state.state if state else None,
                 "area_id": effective_area_id,
             })
         return self.json({"items": items})

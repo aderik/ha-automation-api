@@ -12,6 +12,7 @@ from contextlib import asynccontextmanager
 import importlib.abc
 import importlib.machinery
 import json
+import re
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -102,6 +103,9 @@ def main():
     # everyday tools lead the list, and the instructions name each of them
     assert tuple(tools)[: len(mcp.CORE_TOOLS)] == mcp.CORE_TOOLS
     assert all(name in init["instructions"] for name in mcp.CORE_TOOLS)
+    # models copy the example: "40%" sent as brightness 40 is 16%
+    for name in ("call_service", "bulk_control"):
+        assert re.search(r"brightness_pct\W+40", tools[name]["description"]), name
     schema = tools["create_dashboard"]["inputSchema"]
     assert schema["required"] == ["url_path", "title"]
     assert schema["properties"]["show_in_sidebar"] == {"type": "boolean"}
@@ -1469,6 +1473,8 @@ def main():
         made.append((domain, service, data))
         if service == "explode":
             raise ValueError("boom")
+        if service == "untargeted":  # voluptuous, as Home Assistant words it
+            raise ValueError("at least one of [<TargetKey.ENTITY_ID: 'entity_id'>] is required")
         named = data.get("entity_id") or []
         named = named.split(",") if isinstance(named, str) else named
         for entity_id in [e.strip() for e in named] + areas.get(data.get("area_id"), []):
@@ -1558,6 +1564,22 @@ def main():
     assert is_error and "boom" in text and "operation_id" in text, text
     is_error, text = call("call_service", domain="light", service="no_such")
     assert is_error and "the service light.no_such does not exist" in text, text
+    # `entity_id` is a parameter of its own: hidden in `data`, small models
+    # leave it out. It may still be in `data`.
+    props = tools["call_service"]["inputSchema"]["properties"]
+    assert list(props) == ["domain", "service", "entity_id", "data"], props
+    made.clear()
+    settings = {"brightness_pct": 40}
+    call("call_service", domain="light", service="turn_on", entity_id="light.a", data=settings)
+    call(
+        "bulk_control",
+        operations=[{"domain": "light", "service": "turn_on", "entity_id": "light.a", "data": settings}],
+    )
+    assert [m[2] for m in made] == [{"brightness_pct": 40, "entity_id": "light.a"}] * 2, made
+    assert settings == {"brightness_pct": 40}
+    # without a target, the error says what to do next
+    is_error, text = call("call_service", domain="light", service="untargeted")
+    assert is_error and "list_entities" in text, text
     # one after the other, in the given order
     made.clear()
     call(

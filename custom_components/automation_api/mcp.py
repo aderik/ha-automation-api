@@ -26,7 +26,7 @@ from . import operations as operations_mod
 from . import stats as stats_mod
 from .const import LOG_FILE
 
-SERVER_INFO = {"name": "ha-automation-api", "version": "2.8.1"}
+SERVER_INFO = {"name": "ha-automation-api", "version": "2.8.2"}
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
 DEFAULT_PROTOCOL_VERSION = "2025-06-18"
 
@@ -1871,6 +1871,7 @@ async def call_service(
     c,
     domain: str,
     service: str,
+    entity_id: str | None = None,
     data: dict[str, Any] | None = None,
 ) -> Any:
     """Control a device: turn on or off, set a value, or call any other service.
@@ -1878,8 +1879,13 @@ async def call_service(
     Change something only when the user asks for it. For the state of an
     entity use `get_state`.
 
-    Example: domain='light', service='turn_on',
-    data={'entity_id': 'light.kitchen', 'brightness': 200}.
+    Example: domain='light', service='turn_on', entity_id='light.kitchen',
+    data={'brightness_pct': 40} for 40%.
+
+    `entity_id` is the device to control, or several separated by commas. If
+    the user gives a name ("Kitchen 2"), first find its entity_id with
+    `list_entities`. `data` holds the other settings of the service.
+    A percentage goes in `brightness_pct`; `brightness` runs from 0 to 255.
 
     Returns {"status": "ok", "response": ..., "operation_id": ...};
     `response` is the service's response data for services that return one,
@@ -1888,7 +1894,7 @@ async def call_service(
     followed. For several calls at once, use `bulk_control`.
     """
     operation, response = await operations_mod.call(
-        c.hass, c.request["hass_user"].id, domain, service, data
+        c.hass, c.request["hass_user"].id, domain, service, data, entity_id
     )
     if operation.error:
         raise RuntimeError(f"{operation.error} (operation_id {operation.id})")
@@ -1903,13 +1909,13 @@ async def bulk_control(
 
     Args:
         operations: The calls, each {"domain": "light", "service":
-            "turn_on", "data": {"entity_id": "light.kitchen",
-            "brightness": 200}}; `data` is what `call_service` takes.
+            "turn_on", "entity_id": "light.kitchen", "data":
+            {"brightness_pct": 40}}, as for `call_service`.
         parallel: Run them at the same time (default) or, when false, one
             after the other in the given order.
 
-    One service call can already aim at many entities (`entity_id` as a
-    list, or `area_id`); use this for calls that differ in service or data.
+    One service call can already aim at many entities (several in
+    `entity_id`, or `area_id` in `data`); use this for calls that differ in service or data.
     A call that fails does not stop the others. Returns {"results": [...]}
     in the given order, each with `status` ("ok" or "failed"), `error`,
     `response` and an `operation_id` for `get_operation_status`.

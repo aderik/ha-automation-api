@@ -55,13 +55,21 @@ def _operations(hass: HomeAssistant) -> dict[str, Operation]:
 
 
 async def call(
-    hass: HomeAssistant, user_id: str | None, domain: str, service: str, data: dict | None
+    hass: HomeAssistant,
+    user_id: str | None,
+    domain: str,
+    service: str,
+    data: dict | None,
+    entity_id: str | list[str] | None = None,
 ) -> tuple[Operation, Any]:
     """Call a service as an operation; returns it with the service's response.
 
+    `entity_id` is the target, and goes before one in `data`.
     A call that fails does not raise: the operation carries the `error`.
     """
     data = data or {}
+    if entity_id:
+        data = {**data, "entity_id": entity_id}
     operation = Operation(
         id=uuid.uuid4().hex,
         domain=domain,
@@ -91,6 +99,11 @@ async def call(
         )
     except Exception as e:  # noqa: BLE001 - whatever the service raises is the outcome
         operation.error = f"{type(e).__name__}: {e}"
+        if "TargetKey.ENTITY_ID" in operation.error:
+            operation.error = (
+                "no target: pass `entity_id`, the device to control; find it "
+                "with `list_entities`, do not ask the user"
+            )
         return operation, None
     return operation, response
 
@@ -109,11 +122,16 @@ async def call_many(
         ):
             return {
                 "status": "failed",
-                "error": "an operation is {domain, service, data?}",
+                "error": "an operation is {domain, service, entity_id?, data?}",
                 "operation_id": None,
             }
         operation, response = await call(
-            hass, user_id, item["domain"], item["service"], item.get("data")
+            hass,
+            user_id,
+            item["domain"],
+            item["service"],
+            item.get("data"),
+            item.get("entity_id"),
         )
         result = {
             "domain": operation.domain,

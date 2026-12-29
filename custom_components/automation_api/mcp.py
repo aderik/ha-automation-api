@@ -199,7 +199,10 @@ async def trigger_automation(c, automation_id: str) -> Any:
 
 @tool
 async def list_areas(c) -> Any:
-    """List every area (room) defined in Home Assistant."""
+    """List every area (room) defined in Home Assistant.
+
+    Use this for the exact area name that `list_entities` filters on.
+    """
     return await c(views.AutomationApiAreasView, "get")
 
 
@@ -210,11 +213,15 @@ async def list_entities(
     area: str | None = None,
     search: str | None = None,
 ) -> Any:
-    """List Home Assistant entities with optional filters.
+    """Find the entity_id of a light, switch, sensor or other device.
+
+    Start here when you do not know an entity_id; do not ask the user for it.
+    The result has no states: pass the entity_id to `get_state` for that.
 
     Args:
         domain: Filter by domain, e.g. 'light', 'switch', 'sensor'.
-        area:   Filter by area name (case-insensitive), e.g. 'Woonkamer'.
+        area:   Filter by area name (case-insensitive), e.g. 'Living room'.
+                Must be a name from `list_areas`.
         search: Substring match against entity_id or friendly name.
     """
     return await c(
@@ -1072,6 +1079,9 @@ async def list_registry_entities(
 ) -> Any:
     """List entries from HA's entity_registry with full details.
 
+    For registry maintenance; to find a device to read or control, use
+    `list_entities`.
+
     Returns each entity with `unique_id`, `platform` (integration name),
     `device_id`, `area_id`, `name` (user-set), `original_name` (from
     integration), `disabled_by`, `hidden_by`, `config_entry_id`, `labels`.
@@ -1131,6 +1141,9 @@ async def list_devices(
     label: str | None = None,
 ) -> Any:
     """List devices from HA's device_registry.
+
+    For registry maintenance; to find a device to read or control, use
+    `list_entities`.
 
     Each item has `id`, `name`, `name_by_user`, `manufacturer`, `model`,
     `area_id`, `config_entries` (list of entry ids), `identifiers`,
@@ -1509,7 +1522,9 @@ async def get_history(
     minimal: bool = True,
     no_attributes: bool = True,
 ) -> Any:
-    """Fetch state-change history for one or more entities from HA's recorder.
+    """Fetch past state changes of one or more entities from HA's recorder.
+
+    Only for questions about the past; for the state now use `get_state`.
 
     Default window: last 24 hours. Use this to diagnose flapping sensors
     (count of changes) or to inspect when an automation last ran.
@@ -1829,7 +1844,11 @@ async def get_system_log(
 
 @tool
 async def get_state(c, entity_id: str) -> Any:
-    """Get the current state of any HA entity."""
+    """Get the current state of an entity: is it on, how warm is it now.
+
+    Use this for every question about now. Entity_id unknown? Find it with
+    `list_entities` first.
+    """
     state = c.hass.states.get(entity_id)
     if state is None:
         raise LookupError(f"entity not found: {entity_id}")
@@ -1843,7 +1862,10 @@ async def call_service(
     service: str,
     data: dict[str, Any] | None = None,
 ) -> Any:
-    """Call any Home Assistant service.
+    """Control a device: turn on or off, set a value, or call any other service.
+
+    Change something only when the user asks for it. For the state of an
+    entity use `get_state`.
 
     Example: domain='light', service='turn_on',
     data={'entity_id': 'light.kitchen', 'brightness': 200}.
@@ -1921,6 +1943,28 @@ async def get_operation_status(
 
 
 # ---------------------------------------------------------------------------
+# Everyday tools first: small models favour what is at the top of the list
+# ---------------------------------------------------------------------------
+
+CORE_TOOLS = (
+    "list_entities",
+    "get_state",
+    "call_service",
+    "list_areas",
+    "get_history",
+    "get_statistics",
+)
+TOOLS = {name: TOOLS[name] for name in CORE_TOOLS} | TOOLS
+
+INSTRUCTIONS = """\
+Everyday questions need only these tools:
+- Find an entity_id: list_entities (area names: list_areas). Do not ask the user for it.
+- State now: get_state. Past: get_history. Usage per day, month or year: get_statistics.
+- Control a device, only when asked: call_service.
+All other tools are for managing Home Assistant itself: automations, dashboards,
+helpers, integrations. Use them only when the user asks for that."""
+
+# ---------------------------------------------------------------------------
 # JSON-RPC endpoint
 # ---------------------------------------------------------------------------
 
@@ -1968,6 +2012,7 @@ class McpView(HomeAssistantView):
                 else DEFAULT_PROTOCOL_VERSION,
                 "capabilities": {"tools": {}},
                 "serverInfo": SERVER_INFO,
+                "instructions": INSTRUCTIONS,
             }
         elif method == "ping":
             result = {}

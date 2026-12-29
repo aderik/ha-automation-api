@@ -213,6 +213,12 @@ class AutomationApiEntitiesView(HomeAssistantView):
                 if a.name.lower() == area_name.lower():
                     area_id = a.id
                     break
+            else:
+                known = ", ".join(sorted(a.name for a in ar.async_list_areas()))
+                return self.json(
+                    {"error": f"unknown area: {area_name}; known areas: {known}"},
+                    status_code=400,
+                )
 
         items = []
         for e in er.entities.values():
@@ -229,11 +235,14 @@ class AutomationApiEntitiesView(HomeAssistantView):
 
             if area_id and effective_area_id != area_id:
                 continue
-            if search and search not in (e.name or "").lower() and search not in e.entity_id.lower():
+            # The name Home Assistant shows; a disabled entity has no state.
+            state = hass.states.get(e.entity_id)
+            name = state.name if state else e.name or e.original_name
+            if search and search not in (name or "").lower() and search not in e.entity_id.lower():
                 continue
             items.append({
                 "entity_id": e.entity_id,
-                "name": e.name,
+                "name": name,
                 "area_id": effective_area_id,
             })
         return self.json({"items": items})

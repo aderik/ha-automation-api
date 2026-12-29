@@ -99,6 +99,9 @@ def main():
     # tools/list: all tools, schemas derived from the signatures
     tools = {t["name"]: t for t in rpc("tools/list")["result"]["tools"]}
     assert len(tools) == 102, len(tools)
+    # everyday tools lead the list, and the instructions name each of them
+    assert tuple(tools)[: len(mcp.CORE_TOOLS)] == mcp.CORE_TOOLS
+    assert all(name in init["instructions"] for name in mcp.CORE_TOOLS)
     schema = tools["create_dashboard"]["inputSchema"]
     assert schema["required"] == ["url_path", "title"]
     assert schema["properties"]["show_in_sidebar"] == {"type": "boolean"}
@@ -1967,6 +1970,65 @@ def main():
         else:
             raise AssertionError(f"{bad} was accepted")
     assert len([s for s in backup_sent if "generate" in s[1]]) == started
+
+    # list_entities: finds an entity by the name Home Assistant shows, and an
+    # unknown area is an error instead of every entity there is
+    def entry(entity_id, name=None, original_name=None, area_id=None, device_id=None):
+        return SimpleNamespace(
+            entity_id=entity_id, name=name, original_name=original_name,
+            area_id=area_id, device_id=device_id,
+        )
+
+    registered = [
+        entry("light.a1", original_name="Ceiling", device_id="d1"),
+        entry("light.b2", name="Desk lamp", original_name="Bulb", area_id="office"),
+        entry("sensor.c3", original_name="Power"),  # disabled: no state
+        entry("sensor.d4"),
+    ]
+    states = {
+        "light.a1": SimpleNamespace(name="Hue Ceiling"),
+        "light.b2": SimpleNamespace(name="Desk lamp"),
+    }
+    views = mcp.views
+    kept = views.area_registry, views.entity_registry, views.device_registry
+    areas = [
+        SimpleNamespace(id="dining", name="Dining room"),
+        SimpleNamespace(id="office", name="Office"),
+    ]
+    views.area_registry = MagicMock()
+    views.area_registry.async_get.return_value.async_list_areas.return_value = areas
+    views.entity_registry = MagicMock()
+    views.entity_registry.async_get.return_value.entities = {
+        e.entity_id: e for e in registered
+    }
+    views.device_registry = MagicMock()
+    views.device_registry.async_get.return_value.async_get = {
+        "d1": SimpleNamespace(area_id="dining")
+    }.get
+
+    def entities(**query):
+        request = MagicMock(query=query)
+        request.__getitem__.return_value = SimpleNamespace(is_admin=True)
+        request.app = {"hass": SimpleNamespace(states=states)}
+        resp = asyncio.run(views.AutomationApiEntitiesView().get(request))
+        return resp.status, json.loads(resp.body)
+
+    def names(**query):
+        return {e["entity_id"]: e["name"] for e in entities(**query)[1]["items"]}
+
+    assert names() == {
+        "light.a1": "Hue Ceiling",
+        "light.b2": "Desk lamp",
+        "sensor.c3": "Power",
+        "sensor.d4": None,
+    }, names()
+    assert list(names(search="hue ceil")) == ["light.a1"]
+    assert list(names(search="POWER")) == ["sensor.c3"]
+    assert list(names(search="b2")) == ["light.b2"]
+    assert list(names(area="dining ROOM", domain="light")) == ["light.a1"]
+    status, body = entities(area="Kitchen")
+    assert status == 400 and "Dining room, Office" in body["error"], body
+    views.area_registry, views.entity_registry, views.device_registry = kept
 
     print("ok")
 

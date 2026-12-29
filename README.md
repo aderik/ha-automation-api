@@ -104,7 +104,7 @@ All paths are relative to `http://<home-assistant>:8123`.
 | `POST` | `/api/automation_api/trigger` | Run the actions now, skipping conditions (`{"id": "<id>"}`) |
 | `GET` | `/api/automation_api/automations_yaml?id=<id>` | The stored config, read from `automations.yaml`; omit `id` for all of them |
 | `GET` | `/api/automation_api/areas` | List areas |
-| `GET` | `/api/automation_api/entities?domain=&area=&search=` | List entities with optional filters |
+| `GET` | `/api/automation_api/entities?domain=&area=&search=` | List entities with optional filters; an unknown `area` is answered with `400` and the known areas |
 | `GET` | `/api/automation_api/log` | The integration's own action log |
 
 Examples:

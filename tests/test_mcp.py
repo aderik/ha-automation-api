@@ -65,12 +65,13 @@ from custom_components.automation_api import mcp  # noqa: E402
 HASS = MagicMock()  # the hass every request gets; tests hang fakes on it
 
 
-def rpc(method, params=None, *, admin=True, notification=False):
+def rpc(method, params=None, *, admin=True, notification=False, query=None):
     msg = {"jsonrpc": "2.0", "method": method, "params": params or {}}
     if not notification:
         msg["id"] = 1
     request = MagicMock()
     request.app = {"hass": HASS}
+    request.query = query or {}
     request.json = AsyncMock(return_value=msg)
     request.__getitem__.return_value = SimpleNamespace(is_admin=admin, id="user-1")
     request.headers = {"Authorization": "Bearer t0ken"}
@@ -103,6 +104,21 @@ def main():
     # everyday tools lead the list, and the instructions name each of them
     assert tuple(tools)[: len(mcp.CORE_TOOLS)] == mcp.CORE_TOOLS
     assert all(name in init["instructions"] for name in mcp.CORE_TOOLS)
+    # ?tools=core: only the everyday tools, listed and callable
+    core = {"query": {"tools": "core"}}
+    listed = [t["name"] for t in rpc("tools/list", **core)["result"]["tools"]]
+    assert tuple(listed) == mcp.CORE_TOOLS, listed
+    told = rpc("initialize", **core)["result"]["instructions"]
+    assert "list_entities" in told and "other tools" not in told, told
+    assert "other tools" in init["instructions"]
+    refused = rpc("tools/call", {"name": "delete_automation"}, **core)["error"]
+    assert refused["code"] == -32602 and "delete_automation" in refused["message"], refused
+    areas_call = rpc("tools/call", {"name": "list_areas"}, **core)
+    assert "result" in areas_call, areas_call
+    # a typo must not hand out every tool
+    for method in ("initialize", "tools/list", "tools/call"):
+        typo = rpc(method, {"name": "list_areas"}, query={"tools": "cor"})
+        assert "core" in typo["error"]["message"], typo
     # models copy the example: "40%" sent as brightness 40 is 16%
     for name in ("call_service", "bulk_control"):
         assert re.search(r"brightness_pct\W+40", tools[name]["description"]), name

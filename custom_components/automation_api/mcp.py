@@ -1,6 +1,7 @@
 """MCP server (Streamable HTTP) served straight from the integration.
 
-One endpoint, POST /api/automation_api/mcp, speaking stateless JSON-RPC:
+One endpoint, POST /api/automation_api/mcp (?tools=core for only the everyday
+tools), speaking stateless JSON-RPC:
 initialize, ping, tools/list and tools/call. Auth is HA's own bearer token
 (administrator), exactly like the REST endpoints.
 
@@ -26,7 +27,7 @@ from . import operations as operations_mod
 from . import stats as stats_mod
 from .const import LOG_FILE
 
-SERVER_INFO = {"name": "ha-automation-api", "version": "2.8.2"}
+SERVER_INFO = {"name": "ha-automation-api", "version": "2.8.3"}
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26")
 DEFAULT_PROTOCOL_VERSION = "2025-06-18"
 
@@ -1973,12 +1974,14 @@ CORE_TOOLS = (
 )
 TOOLS = {name: TOOLS[name] for name in CORE_TOOLS} | TOOLS
 
-INSTRUCTIONS = """\
+CORE_INSTRUCTIONS = """\
 Everyday questions need only these tools:
 - Find entities and their state now: list_entities (area names: list_areas). Do not ask
   the user for an entity_id.
 - State with all attributes: get_state. Past: get_history. Usage per day, month or year: get_statistics.
-- Control a device, only when asked: call_service.
+- Control a device, only when asked: call_service."""
+
+INSTRUCTIONS = CORE_INSTRUCTIONS + """
 All other tools are for managing Home Assistant itself: automations, dashboards,
 helpers, integrations. Use them only when the user asks for that."""
 
@@ -2022,6 +2025,15 @@ class McpView(HomeAssistantView):
 
         method = msg.get("method")
         params = msg.get("params") or {}
+        tools, instructions = TOOLS, INSTRUCTIONS
+        toolset = request.query.get("tools")
+        if toolset == "core":
+            tools = {name: TOOLS[name] for name in CORE_TOOLS}
+            instructions = CORE_INSTRUCTIONS
+        elif toolset is not None:
+            return self._error(
+                msg["id"], -32602, f"Unknown toolset: {toolset}; use ?tools=core"
+            )
         if method == "initialize":
             requested = params.get("protocolVersion")
             result = {
@@ -2030,14 +2042,14 @@ class McpView(HomeAssistantView):
                 else DEFAULT_PROTOCOL_VERSION,
                 "capabilities": {"tools": {}},
                 "serverInfo": SERVER_INFO,
-                "instructions": INSTRUCTIONS,
+                "instructions": instructions,
             }
         elif method == "ping":
             result = {}
         elif method == "tools/list":
-            result = {"tools": [definition for _, definition in TOOLS.values()]}
+            result = {"tools": [definition for _, definition in tools.values()]}
         elif method == "tools/call":
-            if params.get("name") not in TOOLS:
+            if params.get("name") not in tools:
                 return self._error(
                     msg["id"], -32602, f"Unknown tool: {params.get('name')}"
                 )

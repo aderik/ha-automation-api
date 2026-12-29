@@ -703,7 +703,18 @@ The integration serves an MCP server over Streamable HTTP at
 plus four for controlling devices. It uses the same administrator bearer
 token. A tool runs its REST endpoint in-process, so both behave the same.
 
-The four tools without a REST endpoint:
+### Fewer tools for small models
+
+The descriptions of all tools take about 15,000 tokens, and a small, local
+model has trouble choosing between them. Add `?tools=core` to the address,
+`/api/automation_api/mcp?tools=core`, for only the everyday tools:
+`list_entities`, `get_state`, `call_service`, `list_areas`, `get_history` and
+`get_statistics`. The client can't call the others through that address.
+
+This is no security boundary: the token stays that of an administrator, and
+`call_service` can call every service.
+
+### Tools without a REST endpoint
 
 | Tool | What it does |
 |---|---|

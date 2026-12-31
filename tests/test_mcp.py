@@ -2011,17 +2011,20 @@ def main():
 
     # list_entities: finds an entity by the name Home Assistant shows, and an
     # unknown area is an error instead of every entity there is
-    def entry(entity_id, name=None, original_name=None, area_id=None, device_id=None):
+    def entry(entity_id, name=None, original_name=None, area_id=None, device_id=None,
+              disabled_by=None):
         return SimpleNamespace(
             entity_id=entity_id, name=name, original_name=original_name,
-            area_id=area_id, device_id=device_id,
+            area_id=area_id, device_id=device_id, disabled_by=disabled_by,
         )
 
     registered = [
         entry("light.a1", original_name="Ceiling", device_id="d1"),
         entry("light.b2", name="Desk lamp", original_name="Bulb", area_id="office"),
-        entry("sensor.c3", original_name="Power"),  # disabled: no state
+        entry("sensor.c3", original_name="Power"),  # enabled, but no state (yet)
         entry("sensor.d4"),
+        entry("sensor.e5", original_name="Power today", disabled_by="user"),
+        entry("light.f6", original_name="Old lamp", area_id="office", disabled_by="integration"),
     ]
     states = {
         "light.a1": SimpleNamespace(name="Hue Ceiling", state="on"),
@@ -2067,6 +2070,9 @@ def main():
     assert list(names(search="hue ceil")) == ["light.a1"]
     assert list(names(search="POWER")) == ["sensor.c3"]
     assert list(names(search="b2")) == ["light.b2"]
+    # a disabled entity cannot be read or controlled, so it is never listed
+    assert list(names(area="office")) == ["light.b2"]
+    assert names(search="e5") == {}
     assert list(names(area="dining ROOM", domain="light")) == ["light.a1"]
     status, body = entities(area="Kitchen")
     assert status == 400 and "Dining room, Office" in body["error"], body

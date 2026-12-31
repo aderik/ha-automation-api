@@ -222,6 +222,9 @@ class AutomationApiEntitiesView(HomeAssistantView):
 
         items = []
         for e in er.entities.values():
+            # Disabled: nothing to read or control. The registry view lists these.
+            if e.disabled_by:
+                continue
             if domain and not e.entity_id.startswith(domain + "."):
                 continue
 
@@ -235,7 +238,7 @@ class AutomationApiEntitiesView(HomeAssistantView):
 
             if area_id and effective_area_id != area_id:
                 continue
-            # The name Home Assistant shows; a disabled entity has no state.
+            # The name Home Assistant shows; an entity can be without a state.
             state = hass.states.get(e.entity_id)
             name = state.name if state else e.name or e.original_name
             if search and search not in (name or "").lower() and search not in e.entity_id.lower():
